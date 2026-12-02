@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GLOF Simulation – Shispare Glacier & Hassanabad Nullah</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;background:#04070c;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#dff3ff}
+canvas{display:block}
+.p{position:fixed;pointer-events:none;background:rgba(6,16,26,.62);border:1px solid rgba(120,200,255,.22);border-radius:10px;backdrop-filter:blur(6px);padding:10px 14px}
+#title{top:14px;left:14px;max-width:270px}#title b{font-size:14px;letter-spacing:.04em}#title small{display:block;opacity:.65;margin-top:3px;font-size:11px;line-height:1.35}
+#yr{top:14px;left:50%;transform:translateX(-50%);text-align:center;min-width:150px}
+#year{font-size:42px;font-weight:700;letter-spacing:.06em;line-height:1;font-variant-numeric:tabular-nums}
+#phase{font-size:11px;letter-spacing:.14em;text-transform:uppercase;margin-top:5px;color:#7fd8ff}
+#vol{top:14px;right:14px;width:210px}#vol .l{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.7}
+#vn{font-size:22px;font-weight:700;margin:4px 0 8px;font-variant-numeric:tabular-nums}#vn span{font-size:11px;opacity:.7;font-weight:400}
+#bar{height:9px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}#fill{height:100%;width:0;background:linear-gradient(90deg,#0aa,#5ff);transition:background .3s}
+#leg{bottom:48px;left:14px;font-size:11.5px;line-height:1.9}#leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-2px}
+#ctl{position:fixed;bottom:44px;right:14px;display:flex;gap:8px}
+button{pointer-events:auto;cursor:pointer;background:rgba(10,30,48,.78);color:#dff3ff;border:1px solid rgba(120,200,255,.4);border-radius:8px;padding:9px 14px;font-size:12.5px}
+button:hover{background:rgba(30,80,120,.85)}
+#prog{position:fixed;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.08)}#pf{height:100%;width:0;background:#4cc9ff}
+#prog u{position:absolute;top:-4px;width:2px;height:13px;background:rgba(255,255,255,.4)}
+.lb{position:fixed;font-size:11px;transform:translate(-50%,-100%);white-space:nowrap;pointer-events:none;text-shadow:0 0 4px #000,0 0 8px #000;color:#fff;opacity:.9}
+#fade{position:fixed;inset:0;background:#000;pointer-events:none;opacity:0}
+#toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.7);padding:10px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .4s;pointer-events:none}
+body.hide .ui{display:none!important}
+#corner{position:fixed;top:0;right:0;width:48px;height:48px}
+</style></head><body>
+<div class="p ui" id="title"><b>GLOF SIMULATION · SHISPARE GLACIER</b><small>Hassanabad Nullah → Hunza River, Gilgit-Baltistan<br>≈36.35°N 74.67°E · illustrative model, not a forecast</small></div>
+<div class="p ui" id="yr"><div id="year">2022</div><div id="phase">Water accumulation</div></div>
+<div class="p ui" id="vol"><div class="l">Lake water volume</div><div id="vn">0 <span>×10⁶ m³</span></div><div id="bar"><div id="fill"></div></div></div>
+<div class="p ui" id="leg">
+<div><i style="background:#2fe6ff"></i>Meltwater / glacial lake</div>
+<div><i style="background:#cfe9f5"></i>Ice barrier (dam)</div>
+<div><i style="background:#ff9a2a"></i>Critical pressure warning</div>
+<div><i style="background:#8fe9ff"></i>Flood torrent (slope &gt; 15°)</div>
+<div><i style="background:linear-gradient(90deg,#ff2d08,#ffa020)"></i>Flooded low-slope zone (≤ 15°)</div>
+<div><i style="background:#1d9a9a"></i>Hunza River</div></div>
+<div id="ctl" class="ui"><button id="bp">⏸ Pause</button><button id="br">↻ Replay</button><button id="bh">Hide UI for Recording</button></div>
+<div id="prog" class="ui"><u style="left:45%"></u><u style="left:60%"></u><div id="pf"></div></div>
+<div id="labels" class="ui"></div><div id="fade"></div><div id="toast">UI hidden – press H, Esc or click top-right corner to restore</div><div id="corner"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const N=256,S=100,HS=30,DAM=.125,LOOP=20;
+const hash=(x,y)=>{const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)};
+const vnz=(x,y)=>{const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,a=hash(ix,iy),b=hash(ix+1,iy),c=hash(ix,iy+1),d=hash(ix+1,iy+1),ux=fx*fx*(3-2*fx),uy=fy*fy*(3-2*fy);return a+(b-a)*ux+(c-a)*uy+(a-b-c+d)*ux*uy};
+const fbm=(x,y)=>{let s=0,a=.5;for(let i=0;i<5;i++){s+=a*vnz(x,y);x*=2.03;y*=2.03;a*=.5}return s};
+const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+const cl=(x,a,b)=>Math.min(b,Math.max(a,x));
+const rdg=(x,y)=>1-Math.abs(2*fbm(x,y)-1);
+// Study-area layout (image-normalised u,v): flow path glacier -> nullah -> Hunza; river along southern edge
+const PP=[[.84,.27],[.76,.30],[.69,.34],[.63,.40],[.60,.50],[.61,.60],[.60,.68],[.55,.78],[.48,.86],[.42,.93]];
+const RP=[[-.05,.86],[.2,.91],[.42,.935],[.7,.97],[1.05,.93]];
+const mk=a=>new THREE.CatmullRomCurve3(a.map(p=>new THREE.Vector3(p[0],0,p[1])));
+const PN=300,pc=mk(PP).getSpacedPoints(PN),rc=mk(RP).getSpacedPoints(200);
+const FK=[[0,1],[.12,.98],[.2,.7],[.32,.52],[.45,.45],[.6,.36],[.75,.2],[.9,.06],[1,0]];
+const fh=t=>{for(let i=0;i<FK.length-1;i++){const a=FK[i],b=FK[i+1];if(t<=b[0])return a[1]+(b[1]-a[1])*(t-a[0])/(b[0]-a[0])}return 0};
+const bump=(t,a,b)=>sm(a-.02,a+.04,t)*(1-sm(b-.04,b+.02,t));
+const fan=t=>Math.max(1-sm(.1,.16,t),bump(t,.38,.62),sm(.84,.9,t));
+
+// ---------- terrain ----------
+const geo=new THREE.PlaneGeometry(S,S,N-1,N-1);geo.rotateX(-Math.PI/2);
+const pos=geo.attributes.position,V=N*N,H=new Float32Array(V),aT=new Float32Array(V),aD=new Float32Array(V),aRel=new Float32Array(V),aS=new Float32Array(V),aH=new Float32Array(V);
+for(let iz=0;iz<N;iz++)for(let ix=0;ix<N;ix++){
+ const i=iz*N+ix,u=ix/(N-1),v=iz/(N-1);
+ let bd=1e9,bi=0;for(let k=0;k<=PN;k++){const dx=u-pc[k].x,dz=v-pc[k].z,q=dx*dx+dz*dz;if(q<bd){bd=q;bi=k}}
+ let rd=1e9;for(let k=0;k<rc.length;k++){const dx=u-rc[k].x,dz=v-rc[k].z,q=dx*dx+dz*dz;if(q<rd)rd=q}
+ const d=Math.sqrt(bd),dr=Math.sqrt(rd),t=bi/PN,w0=.012+.05*fan(t);
+ const rg=rdg(u*7,v*7),mass=8+30*rg*(.5+.5*fbm(u*2.5+9,v*2.5))+10*fbm(u*3,v*3);
+ let hp=fh(t)*HS+Math.pow(sm(w0,w0+.16,d),1.25)*mass*(.55+1.2*Math.min(d,.4));
+ hp-=1.8*Math.exp(-Math.pow(d/.07,2))*sm(.14,.08,t);
+ const hr=sm(.03,.2,dr)*(6+34*rg)*(.6+fbm(u*3,v*3));
+ const h=Math.min(hp,hr)+fbm(u*40,v*40)*.5;
+ H[i]=h;aT[i]=t;aD[i]=d;aRel[i]=Math.max(0,h-fh(t)*HS);
+ pos.setXYZ(i,(u-.5)*S,h,(v-.5)*S);aH[i]=h;
+}
+const dx=S/(N-1),col=new Float32Array(V*3);
+for(let iz=0;iz<N;iz++)for(let ix=0;ix<N;ix++){
+ const i=iz*N+ix,gx=(H[iz*N+Math.min(N-1,ix+1)]-H[iz*N+Math.max(0,ix-1)])/(2*dx),gz=(H[Math.min(N-1,iz+1)*N+ix]-H[Math.max(0,iz-1)*N+ix])/(2*dx);
+ const sl=Math.atan(Math.hypot(gx,gz))*57.2958;aS[i]=sl;
+ const h=H[i],n=fbm(ix*.08,iz*.08),u=ix/(N-1),v=iz/(N-1);
+ let c=[.34+.12*n,.30+.1*n,.26+.08*n];
+ if(aRel[i]<1.5&&aD[i]<.06){c=[.5,.45,.36]}
+ const snow=sm(30,44,h+n*8)*(1-sm(38,58,sl));
+ const ice=aT[i]<.24?(1-sm(.06,.11,aD[i])):0;
+ const mix=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];
+ c=mix(c,[.93,.96,1],snow);c=mix(c,[.78,.9,.98],ice);
+ const sh=1-sm(30,60,sl)*.35;col[i*3]=c[0]*sh;col[i*3+1]=c[1]*sh;col[i*3+2]=c[2]*sh;
+}
+geo.setAttribute('color',new THREE.BufferAttribute(col,3));geo.computeVertexNormals();
+['aT','aD','aRel','aS','aH'].forEach((k,j)=>geo.setAttribute(k,new THREE.BufferAttribute([aT,aD,aRel,aS,aH][j],1)));
+function hAt(x,z){const gx=cl((x/S+.5)*(N-1),0,N-1.001),gz=cl((z/S+.5)*(N-1),0,N-1.001),i=Math.floor(gx),j=Math.floor(gz),fx=gx-i,fz=gz-j;
+ return H[j*N+i]*(1-fx)*(1-fz)+H[j*N+i+1]*fx*(1-fz)+H[(j+1)*N+i]*(1-fx)*fz+H[(j+1)*N+i+1]*fx*fz}
+const P3=t=>{const k=cl(t,0,1)*PN,i=Math.min(PN-1,Math.floor(k)),f=k-i,a=pc[i],b=pc[i+1],x=((a.x+(b.x-a.x)*f)-.5)*S,z=((a.z+(b.z-a.z)*f)-.5)*S;return new THREE.Vector3(x,hAt(x,z),z)};
+const tang=t=>{const a=P3(t-.01),b=P3(t+.01);return new THREE.Vector3(b.x-a.x,0,b.z-a.z).normalize()};
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0b1826);scene.fog=new THREE.FogExp2(0x0b1826,.0042);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.5,600);
+scene.add(new THREE.HemisphereLight(0x9fc4ff,0x3a3028,.75));
+const sun=new THREE.DirectionalLight(0xffe2b8,1.5);sun.position.set(-60,50,30);scene.add(sun);
+scene.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95})));
+
+// river
+{const pts=rc.filter((_,i)=>i%4==0).map(p=>new THREE.Vector3((p.x-.5)*S,.35,(p.z-.5)*S)),n=pts.length,g=new THREE.BufferGeometry(),vs=[],ix=[];
+ pts.forEach((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)],tx=b.x-a.x,tz=b.z-a.z,l=Math.hypot(tx,tz),nx=-tz/l*2.2,nz=tx/l*2.2;vs.push(p.x+nx,p.y,p.z+nz,p.x-nx,p.y,p.z-nz);if(i<n-1){const k=i*2;ix.push(k,k+1,k+2,k+1,k+3,k+2)}});
+ g.setAttribute('position',new THREE.Float32BufferAttribute(vs,3));g.setIndex(ix);
+ var riverMat=new THREE.MeshBasicMaterial({color:0x1d9a9a,side:THREE.DoubleSide,transparent:true,opacity:.92});scene.add(new THREE.Mesh(g,riverMat))}
+
+const NOISE=`float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}`;
+// lake
+const L0=fh(.06)*HS,lakeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uLevel:{value:L0-1.8},uTime:{value:0},uDam:{value:DAM},uWarn:{value:0}},
+vertexShader:`attribute float aH,aT,aD;uniform float uLevel;varying float vH,vT,vD;varying vec3 vP;void main(){vH=aH;vT=aT;vD=aD;vec3 p=position;p.y=uLevel;vP=p;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+fragmentShader:NOISE+`uniform float uLevel,uTime,uDam,uWarn;varying float vH,vT,vD;varying vec3 vP;void main(){if(vH>uLevel||vT>uDam||vD>.14)discard;float dep=uLevel-vH;
+vec3 c=mix(vec3(.35,1.,1.),vec3(.0,.38,.95),clamp(dep/1.6,0.,1.));c+=.1*sin(vP.x*1.3+uTime*1.5)*sin(vP.z*1.1-uTime*1.2)+.06*vn(vP.xz*2.+uTime*.4);
+float rim=1.-smoothstep(0.,.5,dep);c+=rim*vec3(.4,.6,.6);c=mix(c,vec3(1.,.5,.12),uWarn*rim*(.5+.5*sin(uTime*7.)));
+gl_FragColor=vec4(c*1.15,.9);}`});
+const lake=new THREE.Mesh(geo,lakeMat);lake.renderOrder=2;scene.add(lake);
+// flood
+const floodMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uFront:{value:-1},uTime:{value:0},uDam:{value:DAM}},
+vertexShader:`attribute float aT,aD,aRel,aS;uniform float uFront,uTime;varying float vT,vD,vRel,vS;void main(){vT=aT;vD=aD;vRel=aRel;vS=aS;vec3 p=position;float b=uFront-aT;p.y+=.12+(b>0.?.35*exp(-b*20.)*sin(aT*400.-uTime*20.):0.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+fragmentShader:NOISE+`uniform float uFront,uTime,uDam;varying float vT,vD,vRel,vS;void main(){float b=uFront-vT;if(b<0.||vT<uDam-.01||vD>.16)discard;
+float depth=1.1+2.2*(1.-exp(-b*8.));float m=1.-smoothstep(depth*.7,depth,vRel);if(m<.02)discard;float e=exp(-b*38.);
+float n=vn(vec2(vT*260.-uTime*40.,vD*90.))*.6+vn(vec2(vT*520.-uTime*70.,vD*180.))*.4;
+vec3 tor=mix(vec3(.05,.65,1.),vec3(.85,1.,1.),n*.7+e*.6);vec3 hz=mix(vec3(1.,.18,.03),vec3(1.,.62,.08),n);hz=mix(hz,vec3(1.,.95,.7),e*.6);
+vec3 c=mix(tor,hz,1.-smoothstep(14.,16.,vS));gl_FragColor=vec4(c*(1.+e),m*(.72+.28*n));}`});
+const flood=new THREE.Mesh(geo,floodMat);flood.renderOrder=3;scene.add(flood);
+
+// ice dam
+const ice=new THREE.MeshStandardMaterial({color:0xbfe6f5,roughness:.3,flatShading:true,emissive:0xff6a10,emissiveIntensity:0});
+const dp=P3(DAM),dt=tang(DAM),dn=new THREE.Vector3(-dt.z,0,dt.x),NB=28,blocks=[];
+for(let i=0;i<NB;i++){const o=(i/(NB-1)-.5)*15,x=dp.x+dn.x*o,z=dp.z+dn.z*o;blocks.push({x,z,y:hAt(x,z)+.5,s:1.1+Math.random()*.9,sy:1.2+Math.random()*1.2,vx:dt.x*(8+Math.random()*7)+(Math.random()-.5)*5,vz:dt.z*(8+Math.random()*7)+(Math.random()-.5)*5,vy:3+Math.random()*4,del:Math.random()*.5,r:Math.random()*6})}
+const dam=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),ice,NB);scene.add(dam);
+const rings=[],beams=[];
+for(let i=0;i<7;i++){const b=blocks[Math.round(i*(NB-1)/6)];
+ const r=new THREE.Mesh(new THREE.RingGeometry(.8,1,40),new THREE.MeshBasicMaterial({color:0xff9a2a,transparent:true,opacity:0,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));r.rotation.x=-Math.PI/2;r.position.set(b.x,b.y+1.6,b.z);scene.add(r);rings.push(r);
+ const m=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,10,6),new THREE.MeshBasicMaterial({color:0xffaa44,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false}));m.position.set(b.x,b.y+5,b.z);scene.add(m);beams.push(m)}
+// houses
+const houses=[];for(let k=0,tries=0;k<36&&tries<400;tries++){const t=[.42,.62,.86,.95][tries%4]-Math.random()*.2*(tries%4<2?1:.4),p=P3(t),n=tang(t),o=(Math.random()<.5?-1:1)*(3+Math.random()*7),x=p.x-n.z*o,z=p.z+n.x*o;
+ if(hAt(x,z)-p.y>1.2)continue;const m=new THREE.Mesh(new THREE.BoxGeometry(1.1,.8,1.1),new THREE.MeshStandardMaterial({color:0xd8c9a8,emissive:0}));m.position.set(x,hAt(x,z)+.4,z);scene.add(m);houses.push({m,t});k++}
+// spray
+const NP=1400,pg=new THREE.BufferGeometry(),pa=new Float32Array(NP*3),pr=Array.from({length:NP},()=>({s:Math.random()*.16,l:(Math.random()-.5)*2,h:Math.random()*4,f:Math.random()*6}));
+pg.setAttribute('position',new THREE.BufferAttribute(pa,3));
+const spray=new THREE.Points(pg,new THREE.PointsMaterial({color:0xcff6ff,size:.8,transparent:true,opacity:.8,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));spray.frustumCulled=false;scene.add(spray);
+// labels
+const LB=[['Shispare Glacier',P3(0).add(new THREE.Vector3(8,14,-6))],['Ice-dammed supraglacial lake',P3(.05).add(new THREE.Vector3(0,7,0))],['Hassanabad Nullah',P3(.55).add(new THREE.Vector3(0,12,0))],['Hunza River',new THREE.Vector3(18,6,45)],['Settlements (flood-prone)',P3(.9).add(new THREE.Vector3(0,9,0))]].map(([t,p])=>{const e=document.createElement('div');e.className='lb';e.textContent=t;document.getElementById('labels').appendChild(e);return{e,p}});
+
+// ---------- timeline ----------
+const front=tm=>{if(tm<12.1)return -1;const s=cl((tm-12.1)/6.1,0,1);return DAM+(1-DAM)*(1-Math.pow(1-s,1.5))};
+const vfrac=tm=>tm<9?.05+.75*tm/9:tm<12?.8+.2*sm(9,12,tm):1-.92*sm(12.2,16.5,tm);
+const key=[],tk=[0,4,8,10.5,12.6];
+const kp=[[-45,62,45],[-5,58,-5],[52,44,-2],[12,44,-6],[18,38,-14]],kt=[[10,12,0],[30,28,-22],[34,29,-23],[31,29,-22],[27,28,-20]];
+const Kp=kp.map(a=>new THREE.Vector3(...a)),Kt=kt.map(a=>new THREE.Vector3(...a));
+[14.5,16.5,18].forEach(T=>{const f=front(T),a=P3(f-.1),b=P3(f+.06),n=tang(f);tk.push(T);Kp.push(a.clone().add(new THREE.Vector3(-n.z*14,15,n.x*14)));Kt.push(b)});
+tk.push(19.2);Kp.push(new THREE.Vector3(-40,55,55));Kt.push(new THREE.Vector3(8,5,25));tk.push(LOOP);
+const cp=new THREE.CatmullRomCurve3(Kp,true,'centripetal'),ct=new THREE.CatmullRomCurve3(Kt,true,'centripetal');
+function camU(tm){for(let i=0;i<tk.length-1;i++)if(tm<tk[i+1])return(i+(tm-tk[i])/(tk[i+1]-tk[i]))/(tk.length-1);return 0}
+const $=id=>document.getElementById(id),dm=new THREE.Object3D();
+let tm=0,paused=false,last=performance.now();
+function update(tm,dt){
+ const warn=sm(8,10,tm)*(1-sm(12,12.8,tm)),pulse=.5+.5*Math.sin(tm*8),fr=front(tm),vf=vfrac(tm);
+ lakeMat.uniforms.uLevel.value=L0-1.8+2.0*vf;lakeMat.uniforms.uTime.value=tm;lakeMat.uniforms.uWarn.value=warn;
+ floodMat.uniforms.uFront.value=fr;floodMat.uniforms.uTime.value=tm;
+ ice.emissiveIntensity=warn*(.3+.7*pulse);
+ blocks.forEach((b,i)=>{let x=b.x,y=b.y,z=b.z,s=1;const tau=tm-12-b.del;
+  if(tau>0){x+=b.vx*tau;z+=b.vz*tau;y+=b.vy*tau-12.5*tau*tau;s=Math.max(0,1-(tau-1.2)/1.6);y=Math.max(y,hAt(x,z)+.3)}
+  else{x+=Math.sin(tm*40+i)*.04*warn;y+=Math.sin(tm*35+i*2)*.05*warn}
+  dm.position.set(x,y,z);dm.rotation.set(b.r+(tau>0?tau*3:0),b.r*2,b.r);dm.scale.set(b.s*s,b.sy*s,b.s*s);dm.updateMatrix();dam.setMatrixAt(i,dm.matrix)});dam.instanceMatrix.needsUpdate=true;
+ rings.forEach((r,i)=>{const ph=(tm*.9+i*.15)%1;r.scale.setScalar(1+ph*5);r.material.opacity=warn*(1-ph)*.9;beams[i].material.opacity=warn*(.25+.5*Math.sin(tm*7+i));});
+ houses.forEach(h=>{const hit=fr>h.t;h.m.material.emissive.setRGB(hit?.9:0,hit?.12:0,0);h.m.material.color.set(hit?0xff5a30:0xd8c9a8)});
+ riverMat.color.set(fr>.97?0xc8601e:0x1d9a9a);
+ spray.visible=fr>0&&fr<1;if(spray.visible){for(let i=0;i<NP;i++){const p=pr[i],t=Math.max(DAM,fr-p.s),c=P3(t),n=tang(t),w=1.2+3*fan(t),y=c.y+.4+p.h*(.5+.5*Math.sin(tm*6+p.f))*Math.exp(-p.s*8);
+  pa[i*3]=c.x-n.z*p.l*w;pa[i*3+1]=y;pa[i*3+2]=c.z+n.x*p.l*w}pg.attributes.position.needsUpdate=true}
+ // camera
+ const u=camU(tm),cpP=cp.getPoint(u),ctP=ct.getPoint(u),sk=(sm(11,12.5,tm)*(1-sm(12.5,14,tm))*.5+sm(13,15,tm)*(1-sm(15,19,tm))*.25);
+ cpP.y=Math.max(cpP.y,hAt(cpP.x,cpP.z)+4);cpP.x+=Math.sin(tm*47)*sk;cpP.y+=Math.sin(tm*53)*sk;
+ camera.position.copy(cpP);camera.lookAt(ctP);
+ // HUD
+ const yr=tm<3?2022:tm<6?2023:tm<9?2024:tm<12?2025:2026;$('year').textContent=yr;
+ $('phase').textContent=tm<9?'Water accumulation':tm<12?'Critical pressure':tm<12.5?'Dam breach':'Flood surge';
+ $('phase').style.color=tm<9?'#7fd8ff':tm<12?'#ffb04a':'#ff6a3a';
+ $('vn').firstChild.textContent=(vf*2.4).toFixed(2)+' ';$('fill').style.width=(vf*100)+'%';
+ $('fill').style.background=tm<9?'linear-gradient(90deg,#0aa,#5ff)':tm<12?'linear-gradient(90deg,#0aa,#ffaa33)':'linear-gradient(90deg,#d33,#fa3)';
+ $('pf').style.width=(tm/LOOP*100)+'%';$('fade').style.opacity=Math.max(1-tm/.5,(tm-(LOOP-.5))/.5,0);
+ LB.forEach(l=>{const v=l.p.clone().project(camera),ok=v.z<1&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.1;l.e.style.display=ok?'block':'none';l.e.style.left=((v.x+1)/2*innerWidth)+'px';l.e.style.top=((1-v.y)/2*innerHeight)+'px'});
+}
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;if(!paused){tm+=dt;if(tm>=LOOP)tm-=LOOP}update(tm,dt);renderer.render(scene,camera)}
+$('bp').onclick=()=>{paused=!paused;$('bp').textContent=paused?'▶ Play':'⏸ Pause'};
+$('br').onclick=()=>{tm=0;paused=false;$('bp').textContent='⏸ Pause'};
+const toggle=()=>{document.body.classList.toggle('hide');const t=$('toast');if(document.body.classList.contains('hide')){t.style.opacity=1;setTimeout(()=>t.style.opacity=0,2500)}};
+$('bh').onclick=toggle;$('corner').onclick=()=>document.body.classList.remove('hide');
+addEventListener('keydown',e=>{if(e.key==='h'||e.key==='H')toggle();if(e.key==='Escape')document.body.classList.remove('hide');if(e.key===' '){e.preventDefault();$('bp').click()}});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+requestAnimationFrame(frame);
+</script></body></html>
